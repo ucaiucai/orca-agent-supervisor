@@ -76,7 +76,7 @@ export class CliData {
       this.orchestration = null
       this.mail = null
       this.warnings = [
-        'Orca CLI not found next to Orca: orchestration, last replies and linked PRs are hidden.'
+        'Orca CLI not found: orchestration, last replies and linked PRs are hidden. Set ORCA_CLI_PATH or reinstall Orca’s command line tool.'
       ]
       return
     }

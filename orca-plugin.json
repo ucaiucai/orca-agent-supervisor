@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-supervisor",
   "name": "Agent Supervisor",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Supervise every coding agent across every Orca project: a board per project (Needs attention, Working, Completed), a needs-me queue, a graph of projects, worktrees and agents, and a feed of agent-to-agent messages.",
   "license": "MIT",
   "author": {

@@ -89,6 +89,11 @@ html.light { --sup-warning: #9a6700; --sup-success: #1a7f37; }
 /* Hover tints the whole card (border and background), not only the summary; the border keeps its width, so nothing shifts. */
 .card:hover { background: var(--orca-accent); color: var(--orca-accent-foreground); border-color: var(--orca-muted-foreground); }
 .card.lit { border-color: var(--orca-ring); box-shadow: 0 0 0 1px var(--orca-ring); }
+.card.reviewed { opacity: 0.65; }
+.card.reviewed:hover, .card.reviewed:focus-within { opacity: 1; }
+.col-head .icon-btn { margin-left: auto; }
+.col-head-row { display: flex; align-items: center; gap: 4px; }
+.col-head-row .completed-toggle { flex: 1; min-width: 0; }
 .summary {
   display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 2px 3px; text-align: left;
   background: transparent; border: 0; border-radius: calc(var(--orca-radius) - 2px); cursor: pointer;

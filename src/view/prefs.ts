@@ -1,5 +1,6 @@
 // What the panel remembers, and where. No DOM, no host calls.
 import { STORAGE_KEYS } from '../protocol'
+import { LANG_PREFS, type LangPref } from '../i18n'
 
 /** Keys in the plugin storage. `notifyOnAttention` is shared: the worker reads it. */
 export const PREF_KEYS = {
@@ -8,7 +9,10 @@ export const PREF_KEYS = {
   notifyOnAttention: STORAGE_KEYS.notifyOnAttention,
   collapsed: 'collapsed',
   density: 'density',
-  view: 'view'
+  view: 'view',
+  hideReviewed: 'hideReviewed',
+  hideCompleted: 'hideCompleted',
+  language: 'language'
 } as const
 
 export interface Prefs {
@@ -21,13 +25,29 @@ export interface Prefs {
   density: Density
   /** Which view fills the panel: the board, the "needs me" queue, the graph or the message feed. */
   view: View
+  /** Leave Completed agents marked reviewed off the board and graph (default on). */
+  hideReviewed: boolean
+  /** Leave every Completed agent off the board and graph, reviewed or not (default off). */
+  hideCompleted: boolean
+  /** Panel language: follow Orca (`auto`), or a fixed one. */
+  language: LangPref
 }
 
 export type Density = 'compact' | 'comfortable'
 export type View = 'board' | 'queue' | 'graph' | 'feed'
 export const VIEWS: readonly View[] = ['board', 'queue', 'graph', 'feed']
 
-export const DEFAULT_PREFS: Prefs = { hideEmpty: true, attentionFirst: false, notifyOnAttention: false, collapsed: {}, density: 'compact', view: 'board' }
+export const DEFAULT_PREFS: Prefs = {
+  hideEmpty: true,
+  attentionFirst: false,
+  notifyOnAttention: false,
+  collapsed: {},
+  density: 'compact',
+  view: 'board',
+  hideReviewed: true,
+  hideCompleted: false,
+  language: 'auto'
+}
 
 const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback)
 
@@ -44,6 +64,9 @@ export function parsePrefs(stored: Partial<Record<keyof Prefs, unknown>>): Prefs
     notifyOnAttention: bool(stored.notifyOnAttention, DEFAULT_PREFS.notifyOnAttention),
     collapsed,
     density: stored.density === 'comfortable' || stored.density === 'compact' ? stored.density : DEFAULT_PREFS.density,
-    view: VIEWS.includes(stored.view as View) ? (stored.view as View) : DEFAULT_PREFS.view
+    view: VIEWS.includes(stored.view as View) ? (stored.view as View) : DEFAULT_PREFS.view,
+    hideReviewed: bool(stored.hideReviewed, DEFAULT_PREFS.hideReviewed),
+    hideCompleted: bool(stored.hideCompleted, DEFAULT_PREFS.hideCompleted),
+    language: LANG_PREFS.includes(stored.language as LangPref) ? (stored.language as LangPref) : DEFAULT_PREFS.language
   }
 }

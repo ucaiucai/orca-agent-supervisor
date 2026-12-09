@@ -1,6 +1,7 @@
 // Everything the panel asks of Orca and the worker, in one place. Failures never throw out of here.
 import { PREF_KEYS, parsePrefs, type Prefs } from '../view/prefs'
-import type { ActionResult, Snapshot } from '../protocol'
+import { STORAGE_KEYS, type ActionResult, type ReviewResult, type Snapshot } from '../protocol'
+import type { Lang } from '../i18n'
 import { isWebUrl } from '../view/guards'
 
 /** The worker reads the Orca CLI only while a panel says it is visible; it expects this often. */
@@ -23,6 +24,25 @@ export function act(kind: 'supervisor.open' | 'supervisor.close', key: string): 
   return orca.plugin.request(kind, { key })
 }
 
+/** Marks Completed agents reviewed (or not). Only the board changes. */
+export function review(keys: string[], reviewed = true): Promise<ReviewResult> {
+  return orca.plugin.request('supervisor.review', { keys, reviewed })
+}
+
+/** Tells the worker which language the panel speaks, so the status bar matches. */
+export function shareLocale(lang: Lang): void {
+  orca.storage.set(STORAGE_KEYS.uiLocale, lang).catch(() => undefined)
+}
+
+/** Orca's UI language, when this Orca reports it. */
+export function orcaLocale(): string | undefined {
+  try {
+    return orca.locale
+  } catch {
+    return undefined
+  }
+}
+
 export function onSnapshot(handler: (next: Snapshot) => void): () => void {
   const subscription = orca.plugin.on('supervisor.changed', handler)
   return () => subscription.dispose()
@@ -41,22 +61,13 @@ export function openExternal(url: string): void {
 /** Loads the remembered switches; a missing or unreadable store gives the defaults. */
 export async function loadPrefs(): Promise<Prefs> {
   const read = (key: string) => orca.storage.get(key).catch(() => null)
-  const [hideEmpty, attentionFirst, notifyOnAttention, collapsed, density, view] = await Promise.all([
-    read(PREF_KEYS.hideEmpty),
-    read(PREF_KEYS.attentionFirst),
-    read(PREF_KEYS.notifyOnAttention),
-    read(PREF_KEYS.collapsed),
-    read(PREF_KEYS.density),
-    read(PREF_KEYS.view)
-  ])
-  return parsePrefs({
-    hideEmpty: hideEmpty ?? undefined,
-    attentionFirst: attentionFirst ?? undefined,
-    notifyOnAttention: notifyOnAttention ?? undefined,
-    collapsed: collapsed ?? undefined,
-    density: density ?? undefined,
-    view: view ?? undefined
+  const keys = Object.keys(PREF_KEYS) as (keyof Prefs)[]
+  const values = await Promise.all(keys.map((key) => read(PREF_KEYS[key])))
+  const stored: Partial<Record<keyof Prefs, unknown>> = {}
+  keys.forEach((key, i) => {
+    if (values[i] !== null && values[i] !== undefined) stored[key] = values[i]
   })
+  return parsePrefs(stored)
 }
 
 export function savePref<K extends keyof Prefs>(key: K, value: Prefs[K]): void {

@@ -12,15 +12,15 @@ test('Notify is stored under the key the worker reads', () => {
   assert.equal(PREF_KEYS.density, 'density')
 })
 
-test('defaults: hide empty on, attention first and notify off, nothing collapsed', () => {
-  assert.deepEqual(DEFAULT_PREFS, { hideEmpty: true, attentionFirst: false, notifyOnAttention: false, collapsed: {}, density: 'compact', view: 'board' })
+test('defaults: hide empty and hide reviewed on, attention first, notify and hide completed off, nothing collapsed', () => {
+  assert.deepEqual(DEFAULT_PREFS, { hideEmpty: true, attentionFirst: false, notifyOnAttention: false, collapsed: {}, density: 'compact', view: 'board', hideReviewed: true, hideCompleted: false, language: 'auto' })
   assert.deepEqual(parsePrefs({}), DEFAULT_PREFS)
 })
 
 test('stored values win; malformed ones fall back to the defaults', () => {
   assert.deepEqual(
     parsePrefs({ hideEmpty: false, attentionFirst: true, notifyOnAttention: true, collapsed: { p1: true, p2: false }, density: 'comfortable' }),
-    { hideEmpty: false, attentionFirst: true, notifyOnAttention: true, collapsed: { p1: true }, density: 'comfortable', view: 'board' }
+    { hideEmpty: false, attentionFirst: true, notifyOnAttention: true, collapsed: { p1: true }, density: 'comfortable', view: 'board', hideReviewed: true, hideCompleted: false, language: 'auto' }
   )
   assert.deepEqual(parsePrefs({ hideEmpty: 'no', attentionFirst: 1, notifyOnAttention: null, collapsed: [1], density: 'huge' }), DEFAULT_PREFS)
 })
@@ -51,4 +51,15 @@ test('view: board by default; only "graph" or "board" are accepted', () => {
   assert.equal(parsePrefs({ view: 'board' }).view, 'board')
   assert.equal(parsePrefs({ view: 'tree' }).view, 'board')
   assert.equal(parsePrefs({ view: 3 }).view, 'board')
+})
+
+test('review and language settings: stored values win, anything else falls back', () => {
+  assert.equal(PREF_KEYS.hideReviewed, 'hideReviewed')
+  assert.equal(PREF_KEYS.hideCompleted, 'hideCompleted')
+  assert.equal(PREF_KEYS.language, 'language')
+  assert.deepEqual(
+    parsePrefs({ hideReviewed: false, hideCompleted: true, language: 'zh-CN' }),
+    { ...DEFAULT_PREFS, hideReviewed: false, hideCompleted: true, language: 'zh-CN' }
+  )
+  assert.deepEqual(parsePrefs({ hideReviewed: 'no', hideCompleted: 1, language: 'fr' }), DEFAULT_PREFS)
 })

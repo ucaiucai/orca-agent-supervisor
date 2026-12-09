@@ -3,3 +3,4 @@ node_modules/
 .atl/
 # Internal development notes stay local.
 odd/
+dist/

@@ -14,7 +14,7 @@ On a wide panel, each project has three Board columns:
 
 Agents are grouped by project, whichever workspace or worktree they run in.
 
-> Status: 0.2.0, early but used daily. Feedback and issues are welcome.
+> Status: 0.3.0, early but used daily. Feedback and issues are welcome.
 
 | Board | Queue |
 | --- | --- |
@@ -47,8 +47,22 @@ Screenshots use sample data.
   the same worktree in other columns, and sessions of the same link group). After about 400 ms a
   tooltip shows the full details: titles, the whole last reply, workspace and branch, state and since
   when, counts, linked PRs and issues.
-- **Right-click a card** (or Shift+F10 on a focused card) for a menu: Open, Close terminal (when
-  allowed), Copy branch, Copy session id, Copy workspace name, Highlight related.
+- **Right-click a card** (or Shift+F10 on a focused card) for a menu: Open, Mark as reviewed (or
+  Mark as not reviewed), Close terminal (when allowed), Copy branch, Copy session id, Copy workspace
+  name, Highlight related.
+- **Mark as reviewed**: the ✓ on a Completed card (or its menu) marks the finished turn as seen;
+  **Mark all as reviewed** in the header does it for every Completed agent, and the ✓ in a
+  project's Completed column for that project. Reviewed agents leave every Completed count (header,
+  project line, status bar, queue). It is board-only: the chat, the agent, its terminal and its
+  worktree stay exactly as they are.
+  - Marks are stored by Orca's agent session id, so they survive a restart of Orca, and work the same
+    for Orca's native chats, CLI agents in terminals and agents on SSH hosts.
+  - When a reviewed agent works again and finishes a new turn, it comes back unreviewed on its own.
+  - Settings → **Hide reviewed** (on by default) leaves reviewed agents off the board and graph;
+    **Hide completed** leaves every Completed agent off. A project with nothing left to show is
+    hidden.
+- **Languages**: English and Simplified Chinese (简体中文). Settings → Language follows Orca's own
+  language by default; the status bar follows the panel.
 - **Views** (`Board | Queue | Graph | Feed` in the header, remembered): Queue shows the attention count.
 - **Queue** ("needs me"): agents waiting across projects, longest wait first. An unanswered question
   leads when available; otherwise the row shows the reported state. Select a row to reveal its
@@ -134,6 +148,18 @@ The panel appears in the right sidebar. Drag the sidebar edge to give it half th
 three columns always use the full panel width. `orca plugin update` moves to the newest release;
 `orca plugin uninstall juanikitro.agent-supervisor` removes it.
 
+### From a built folder
+
+```sh
+npm ci && npm run build          # typecheck, tests, then dist/agent-supervisor
+orca plugin install "$PWD/dist/agent-supervisor" --json   # then again with --approve <fingerprint>
+```
+
+A folder install is its own plugin (`local.agent-supervisor`), separate from a catalog or GitHub
+install: uninstall the other one first so two supervisors do not run side by side. Re-run
+`npm run build` and `orca plugin update local.agent-supervisor` to move to a newer build.
+See [docs/INSTALL.zh-CN.md](docs/INSTALL.zh-CN.md) (中文) for the upgrade paths.
+
 ### From a local folder (development)
 
 ```sh
@@ -154,7 +180,7 @@ The plugin runs a small Node worker (`trusted-worker`) and asks for:
 | `workspace:write` | Focus an agent's terminal and open a workspace. Orca's grant also covers renaming workspaces, hiding projects and running built-in commands; the plugin does none of those. |
 | `terminal:send`   | Close a finished agent's terminal. Orca's grant also covers typing into terminals; the plugin never sends text. |
 | `history:read`    | Read session titles (and agent kinds) from Orca's agent session history; never conversations. |
-| `storage:own`     | Remember your panel switches (hide empty, attention first, notify, folded projects, density, view) and which Orca pane belongs to which session (so last replies match exactly after a restart). |
+| `storage:own`     | Remember your panel switches (hide empty, hide reviewed, hide completed, language, attention first, notify, folded projects, density, view), which finished turns you marked reviewed (by session id), and which Orca pane belongs to which session (so last replies match exactly after a restart). |
 | `notifications:show` | Desktop notifications, only while Notify is on. |
 | `workspace:create` | Create a worktree (new branch) when you press Create in a project's `+` form; the project's setup script runs as its settings say. |
 | `agent:launch`    | Start the agent you pick in that form (Orca requires it for `workspace.create` with an agent). Orca's grant also covers resuming agents; the plugin never resumes or starts one on its own. |
@@ -167,7 +193,10 @@ API does not expose: `orca orchestration worker-list --json --full` and
 create-worktree form offers). They run at most once a minute and **only while the panel is visible** (the
 panel tells the worker; becoming visible, or Refresh, reads at once). Each source fails on its own
 and shows a "Partial data" warning; output whose shape changed is reported as such. The CLI is
-found next to Orca's executable.
+looked up in this order: `ORCA_CLI_PATH`, beside the executable the worker runs in and every folder
+above it (on macOS the worker runs in `Orca Helper (Plugin).app` nested inside `Orca.app`, so the
+CLI is `Orca.app/Contents/Resources/bin/orca`), Electron's resources folder, the usual install
+folders, then `orca` on `PATH` when it resolves to Orca's bundled launcher.
 
 No network access, no external services, no LLM calls, no storage outside Orca's own plugin
 state. The plugin never deletes worktrees, branches or files.
@@ -231,6 +260,7 @@ orca plugin test . --json
 orca plugin check . --json
 orca plugin validate . --json
 orca plugin dev watch . --check --shot ./.orca/shots --json
+npm run build          # typecheck + tests + installable copy in dist/agent-supervisor
 ```
 
 CI (`.github/workflows/typecheck.yml`) runs only the type check: `orca plugin test` needs an Orca
@@ -239,6 +269,9 @@ install. Run the tests and `plugin check` locally before pushing.
 Layout:
 
 - `src/protocol.ts`: the panel ↔ worker contract (plain JSON types), shared storage keys and limits.
+- `src/review.ts`: pure Mark as reviewed rules; `src/worker/review-store.ts` persists the marks.
+- `src/i18n.ts`, `src/i18n-zh.ts`: interface language (English text is the key; Simplified Chinese
+  table). A test fails when a `t('…')` string has no translation.
 - `src/domain.ts`: pure rules: state → column mapping, grouping, event merging, ordering, counters.
 - `src/worker.ts`: the worker entry; `src/worker/`: the model and sync (`supervisor.ts`), open /
   close / launch (`actions.ts`), CLI reads (`cli-data.ts`), persisted pane map (`pane-store.ts`),

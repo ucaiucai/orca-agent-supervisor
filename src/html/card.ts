@@ -5,6 +5,7 @@ import { TIP_ID } from './popups'
 import { html, type Out } from './h'
 import { Icon } from './icons'
 import { AgentMark, Badge, IconButton, RefLink, Section } from './parts'
+import { t } from '../i18n'
 
 /** What every card needs from the app: state to read and actions to call. */
 export interface CardContext {
@@ -20,6 +21,8 @@ export interface CardContext {
   openSections: Record<string, boolean>
   open(key: string): void
   close(key: string): void
+  /** Marks these Completed agents reviewed. Board-only: absent where the view cannot do it. */
+  review?(keys: string[]): void
   highlight(mark: string): void
   /** The pointer or keyboard focus entered (el set) or left (null) a card. */
   hover(key: string | null, el?: HTMLElement): void
@@ -37,8 +40,9 @@ function SummaryLine({ agent, ctx }: { agent: AgentView; ctx: CardContext }): Ou
       <span class="title trunc">${agent.title ?? agent.workspaceName}</span>
       <span class=${`time${long ? ' danger' : ''}`}>${formatDuration(ctx.now - agent.since)}</span>
     </span>
-    ${badge || agent.lastMessage
+    ${badge || agent.lastMessage || agent.reviewed
       ? html`<span class="row sub">
+          ${agent.reviewed ? html`<${Badge} tone="neutral">${t('reviewed')}<//>` : null}
           ${badge ? html`<${Badge} tone=${badge.tone}>${badge.label}<//>` : null}
           ${agent.lastMessage ? html`<span class="muted trunc">${agent.lastMessage}</span>` : null}
         </span>`
@@ -50,13 +54,13 @@ function SubagentRow({ sub, ctx }: { sub: SubagentView; ctx: CardContext }): Out
   const target = sessionKey(sub.sessionId, ctx.listed)
   return html`<div class="item">
     <span class="row">
-      ${sub.kind === 'worker' ? html`<${AgentMark} agent=${sub.agent} scheme=${ctx.scheme} />` : html`<${Badge}>subagent<//>`}
+      ${sub.kind === 'worker' ? html`<${AgentMark} agent=${sub.agent} scheme=${ctx.scheme} />` : html`<${Badge}>${t('subagent')}<//>`}
       <span class="trunc">${sub.label}</span>
     </span>
     <span class="row end">
-      <${Badge} tone=${SUBAGENT_TONE[sub.status]}>${sub.status}<//>
+      <${Badge} tone=${SUBAGENT_TONE[sub.status]}>${t(sub.status)}<//>
       ${sub.since !== null ? html`<span class="time">${formatDuration(ctx.now - sub.since)}</span>` : null}
-      ${target ? html`<${IconButton} icon="next" label="Open this worker's card" onClick=${() => ctx.open(target)} />` : null}
+      ${target ? html`<${IconButton} icon="next" label=${t("Open this worker's card")} onClick=${() => ctx.open(target)} />` : null}
     </span>
   </div>`
 }
@@ -75,7 +79,7 @@ function MessageRow({ message, ctx }: { message: MessageView; ctx: CardContext }
         ${target
           ? html`<${IconButton}
               icon="next"
-              label=${message.direction === 'out' ? `Go to recipient: ${message.peerLabel}` : `Go to sender: ${message.peerLabel}`}
+              label=${message.direction === 'out' ? t('Go to recipient: {name}', { name: message.peerLabel }) : t('Go to sender: {name}', { name: message.peerLabel })}
               onClick=${() => ctx.open(target)}
             />`
           : null}
@@ -103,7 +107,7 @@ export function AgentCard({ agents, elsewhere, ctx }: { agents: AgentView[]; els
     ctx.menu(cardKey, { x: rect.left + 8, y: rect.top + Math.min(rect.height, 24) })
   }
   return html`<div
-    class=${`card${lit ? ' lit' : ''}`}
+    class=${`card${lit ? ' lit' : ''}${facts.reviewed ? ' reviewed' : ''}`}
     data-card-key=${cardKey}
     onPointerEnter=${(e: Event) => ctx.hover(cardKey, e.currentTarget as HTMLElement)}
     onPointerLeave=${() => ctx.hover(null)}
@@ -125,7 +129,7 @@ export function AgentCard({ agents, elsewhere, ctx }: { agents: AgentView[]; els
       class="summary"
       aria-describedby=${ctx.tipKey === cardKey ? TIP_ID : undefined}
       disabled=${busy}
-      aria-label=${`Open ${facts.title}`}
+      aria-label=${t('Open {title}', { title: facts.title })}
       onClick=${() => ctx.open(cardKey)}
     >
       ${agents.map((agent) => html`<${SummaryLine} key=${agent.key} agent=${agent} ctx=${ctx} />`)}
@@ -140,7 +144,7 @@ export function AgentCard({ agents, elsewhere, ctx }: { agents: AgentView[]; els
                   type="button"
                   class=${`chip${worktreeOn ? ' on' : ''}`}
                   aria-pressed=${worktreeOn}
-                  title=${`${elsewhere} more agent${elsewhere === 1 ? '' : 's'} in this worktree, in another column. Orca opens the worktree, not a single chat, so any of them opens the same place. Click to highlight them.`}
+                  title=${t('{n} more agent(s) in this worktree, in another column. Orca opens the worktree, not a single chat, so any of them opens the same place. Click to highlight them.', { n: elsewhere })}
                   onClick=${() => ctx.highlight(facts.worktreeMark)}
                 >
                   <${Icon} name="layers" size=${10} />${`+${elsewhere}`}
@@ -154,16 +158,24 @@ export function AgentCard({ agents, elsewhere, ctx }: { agents: AgentView[]; els
                 type="button"
                 class=${`chip accent${on ? ' on' : ''}`}
                 aria-pressed=${on}
-                title="Highlight the sessions this one talks or works with"
+                title=${t('Highlight the sessions this one talks or works with')}
                 onClick=${() => ctx.highlight(mark)}
               >
                 <${Icon} name="link" size=${10} />${String(group)}
               </button>`
             })}
+            ${facts.canReview && ctx.review
+              ? html`<${IconButton}
+                  icon="check"
+                  label=${t('Mark as reviewed: hide it from Completed. The chat, agent and worktree stay.')}
+                  disabled=${busy}
+                  onClick=${() => ctx.review?.(facts.reviewKeys)}
+                />`
+              : null}
             ${facts.canClose
               ? html`<${IconButton}
                   icon="close"
-                  label="Close terminal: focus it, check the agent is still done, then close it"
+                  label=${t('Close terminal: focus it, check the agent is still done, then close it')}
                   danger
                   disabled=${busy}
                   onClick=${() => ctx.close(cardKey)}

@@ -49,6 +49,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   orca.panels.handle('supervisor.close', (payload) => supervisor.close(keyOf(payload)))
   orca.panels.handle('supervisor.createWorktree', (input) => supervisor.createWorktree(input))
   orca.panels.handle('supervisor.addProject', (input) => supervisor.addProject(input))
+  orca.panels.handle('supervisor.review', (input) => supervisor.review(input))
 
   await supervisor.init()
   void supervisor.sync()

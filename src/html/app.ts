@@ -2,7 +2,8 @@
 import type { Snapshot } from '../protocol'
 import type { AgentView } from '../protocol'
 import { highlightMark, relatedKeys, type MenuItem } from '../view/extras'
-import { cardsOf, elsewhereCount, listedKeys, visibleProjects } from '../view/layout'
+import { cardsOf, elsewhereCount, filteredOutCount, filterProjects, listedKeys, unreviewedCompletedKeys, visibleProjects } from '../view/layout'
+import { resolveLang, setLang, t } from '../i18n'
 import { isNarrowBoardWidth, observeBoardWidth } from '../view/board'
 import { ANY_PROJECT, pruneCollapsed, shouldKeepModal, validAnchor } from '../view/guards'
 import { DEFAULT_PREFS, type Prefs } from '../view/prefs'
@@ -12,7 +13,20 @@ import { GraphView } from './graph'
 import { QueueView } from './queue'
 import { Header } from './header'
 import { Fragment, html, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Out } from './h'
-import { act, currentScheme, loadPrefs, messageOf, onSnapshot, readSnapshot, refreshSnapshot, savePref, startHeartbeat } from './host'
+import {
+  act,
+  currentScheme,
+  loadPrefs,
+  messageOf,
+  onSnapshot,
+  orcaLocale,
+  readSnapshot,
+  refreshSnapshot,
+  review,
+  savePref,
+  shareLocale,
+  startHeartbeat
+} from './host'
 import { CreateWorktreeModal } from './modal'
 import { Icon } from './icons'
 import { ContextMenu, copyText, Tooltip } from './popups'
@@ -32,14 +46,14 @@ function Callout({ tone, title, children, onDismiss }: { tone: 'warn' | 'danger'
       ${title ? html`<strong>${title}</strong>` : null}
       <div>${children}</div>
     </div>
-    ${onDismiss ? html`<button type="button" class="icon-btn" aria-label="Dismiss" title="Dismiss" onClick=${onDismiss}><${Icon} name="close" /></button>` : null}
+    ${onDismiss ? html`<button type="button" class="icon-btn" aria-label=${t('Dismiss')} title=${t('Dismiss')} onClick=${onDismiss}><${Icon} name="close" /></button>` : null}
   </div>`
 }
 
 function Failure({ title, message, onRetry }: { title: string; message: string; onRetry: () => void }): Out {
   return html`<${Callout} tone="danger" title=${title}>
     <p class="gap">${message}</p>
-    <button type="button" class="btn" onClick=${onRetry}>Retry</button>
+    <button type="button" class="btn" onClick=${onRetry}>${t('Retry')}</button>
   <//>`
 }
 
@@ -67,6 +81,13 @@ export function App(): Out {
   /** The latest prefs, for updates that must not build on a stale render. */
   const prefsRef = useRef<Prefs | null>(null)
   prefsRef.current = prefs
+  // The language is module state read by every label: set it before anything below renders.
+  const lang = resolveLang(prefs?.language ?? 'auto', orcaLocale())
+  setLang(lang)
+  useEffect(() => {
+    document.documentElement.lang = lang
+    shareLocale(lang)
+  }, [lang])
 
   useEffect(() => {
     let alive = true
@@ -139,11 +160,29 @@ export function App(): Out {
     setNotice(null)
     try {
       const result = await act(kind, key)
-      if (!result.ok) setNotice(result.reason ?? 'The action did not happen.')
+      if (!result.ok) setNotice(result.reason ?? t('The action did not happen.'))
     } catch (error) {
       setNotice(messageOf(error))
     } finally {
       setBusyKey(null)
+    }
+  }, [setNotice])
+
+  /** Marks agents reviewed (or not). Board-only: the chat, agent and worktree stay as they are. */
+  const markReviewed = useCallback(async (keys: string[], reviewed = true) => {
+    if (keys.length === 0) return
+    setNotice(null)
+    try {
+      const result = await review(keys, reviewed)
+      if (!result.ok) setNotice(result.reason ?? t('The action did not happen.'))
+      else if (result.changed > 0) {
+        setNotice(
+          reviewed ? t('Marked {n} as reviewed.', { n: result.changed }) : t('Marked {n} as not reviewed.', { n: result.changed }),
+          'info'
+        )
+      }
+    } catch (error) {
+      setNotice(messageOf(error))
     }
   }, [setNotice])
 
@@ -203,16 +242,20 @@ export function App(): Out {
 
   const lost = unreachable
   if (!snapshot || snapshot.status === 'loading' || !prefs) {
-    if (lost) return html`<main class="page"><${Failure} title="Agent Supervisor could not start" message=${lost} onRetry=${refresh} /></main>`
-    return html`<main class="page" aria-busy="true" aria-label="Loading agents">
+    if (lost) return html`<main class="page"><${Failure} title=${t('Agent Supervisor could not start')} message=${lost} onRetry=${refresh} /></main>`
+    return html`<main class="page" aria-busy="true" aria-label=${t('Loading agents')}>
       <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton short"></div>
     </main>`
   }
   if (snapshot.status === 'error') {
-    return html`<main class="page"><${Failure} title="Could not read your agents" message=${snapshot.error ?? 'Unknown error'} onRetry=${refresh} /></main>`
+    return html`<main class="page"><${Failure} title=${t('Could not read your agents')} message=${snapshot.error ?? t('Unknown error')} onRetry=${refresh} /></main>`
   }
 
   const projects = visibleProjects(snapshot.projects, prefs)
+  // The graph leaves out what the board leaves out; the queue and feed never list Completed agents.
+  const shownSnapshot: Snapshot = { ...snapshot, projects: filterProjects(snapshot.projects, prefs) }
+  const hiddenCount = filteredOutCount(snapshot.projects, prefs)
+  const unreviewed = unreviewedCompletedKeys(snapshot.projects)
   const graphView = prefs.view === 'graph'
   const hovered = hoverKey && prefs.view === 'board' ? cards.get(hoverKey) : undefined
   const related = hovered ? relatedKeys(hovered.card, [...cards.values()].map((c) => c.card)) : NO_KEYS
@@ -234,14 +277,18 @@ export function App(): Out {
     const key = entry.card[0].key
     closeMenu(true)
     if (item.id === 'open') void run('supervisor.open', key)
+    else if (item.id === 'review') void markReviewed(item.keys ?? [], true)
+    else if (item.id === 'unreview') void markReviewed(item.keys ?? [], false)
     else if (item.id === 'close') void run('supervisor.close', key)
     else if (item.id === 'highlight') setHighlighted((prev) => {
       const mark = highlightMark(entry.card, entry.elsewhere)
       return prev === mark ? null : mark
     })
     else if (item.value !== undefined) {
-      const label = item.label.replace(/^Copy /, '')
-      void copyText(item.value).then((ok) => setNotice(ok ? `Copied ${label}.` : `Could not copy the ${label}.`, ok ? 'info' : 'warn'))
+      const what = item.what ?? item.label
+      void copyText(item.value).then((ok) =>
+        setNotice(ok ? t('Copied {what}.', { what }) : t('Could not copy the {what}.', { what }), ok ? 'info' : 'warn')
+      )
     }
   }
 
@@ -256,6 +303,7 @@ export function App(): Out {
     openSections,
     open: (key) => void run('supervisor.open', key),
     close: (key) => void run('supervisor.close', key),
+    review: (keys) => void markReviewed(keys, true),
     highlight: (mark) => setHighlighted((prev) => (prev === mark ? null : mark)),
     hover: (key, el) => {
       setHoverKey(key)
@@ -279,7 +327,8 @@ export function App(): Out {
       const collapsed = prefsRef.current?.collapsed ?? {}
       setPref('collapsed', { ...collapsed, [id]: !collapsed[id] })
     },
-    openCreate: (id: string) => setCreating(id)
+    openCreate: (id: string) => setCreating(id),
+    reviewAll: (keys: string[]) => void markReviewed(keys, true)
   }
   const modalOpen = creating !== null && snapshot.status === 'ready'
   const noProjects = snapshot.projects.length === 0
@@ -288,28 +337,36 @@ export function App(): Out {
     <main class=${`page${prefs.density === 'comfortable' ? ' comfortable' : ''}${graphView ? ' graph-page' : ''}`} inert=${modalOpen}>
       <${Header}
         totals=${snapshot.totals}
+        reviewedTotal=${snapshot.reviewedTotal ?? 0}
+        unreviewed=${unreviewed.length}
+        markAllReviewed=${() => void markReviewed(unreviewed, true)}
         prefs=${prefs}
         refreshing=${refreshing}
         setPref=${setPref}
         refresh=${refresh}
         create=${snapshot.status === 'ready' ? () => setCreating(ANY_PROJECT) : undefined}
       />
-      ${lost ? html`<${Callout} tone="warn">${`Could not reach the worker (${lost}). Showing the last known state.`}<//>` : null}
+      ${lost ? html`<${Callout} tone="warn">${t('Could not reach the worker ({reason}). Showing the last known state.', { reason: lost })}<//>` : null}
       ${notice ? html`<${Callout} tone=${notice.tone} onDismiss=${() => setNotice(null)}>${notice.text}<//>` : null}
       ${snapshot.warnings.length > 0
-        ? html`<${Callout} tone="warn" title="Partial data">${snapshot.warnings.map((w, i) => html`<p key=${i} class="gap small">${w}</p>`)}<//>`
+        ? html`<${Callout} tone="warn" title=${t('Partial data')}>${snapshot.warnings.map((w, i) => html`<p key=${i} class="gap small">${t(w)}</p>`)}<//>`
         : null}
       ${graphView
-        ? html`<${GraphView} snapshot=${snapshot} hideEmpty=${prefs.hideEmpty} ctx=${ctx} />`
+        ? html`<${GraphView} snapshot=${shownSnapshot} hideEmpty=${prefs.hideEmpty} ctx=${ctx} />`
         : prefs.view === 'queue'
         ? html`<${QueueView} snapshot=${snapshot} ctx=${ctx} />`
         : prefs.view === 'feed'
         ? html`<${FeedView} snapshot=${snapshot} ctx=${ctx} />`
         : projects.length === 0
-        ? html`<div class="empty">
-            <strong>${noProjects ? 'No projects in Orca' : 'No agents running'}</strong>
-            <span class="muted">${noProjects ? 'Add a project to Orca to see its agents here.' : 'Agents you start in any project appear here.'}</span>
-          </div>`
+        ? noProjects || hiddenCount === 0
+          ? html`<div class="empty">
+              <strong>${noProjects ? t('No projects in Orca') : t('No agents running')}</strong>
+              <span class="muted">${noProjects ? t('Add a project to Orca to see its agents here.') : t('Agents you start in any project appear here.')}</span>
+            </div>`
+          : html`<div class="empty">
+              <strong>${t('All caught up')}</strong>
+              <span class="muted">${t('{n} completed agents are hidden by your settings.', { n: hiddenCount })}</span>
+            </div>`
         : html`<div class="board" ref=${setBoardElement}>
         ${projects.map(
             (project) => html`<${ProjectTable}

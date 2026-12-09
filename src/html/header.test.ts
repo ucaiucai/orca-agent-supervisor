@@ -42,11 +42,18 @@ test('Header groups secondary preferences under Settings without changing the co
   const settings = tree.find((node) => node.type === 'details')
   assert.equal(nodes(settings).find((node) => node.type === 'summary')?.props.children, 'Settings')
   const switches = nodes(settings).filter((node) => node.type === Switch)
-  assert.deepEqual(switches.map((node) => node.props.label), ['Compact', 'Notify', 'Hide empty projects'])
+  assert.deepEqual(switches.map((node) => node.props.label), ['Compact', 'Notify', 'Hide empty projects', 'Hide reviewed', 'Hide completed'])
   const attention = tree.find((node) => node.type === Switch && node.props.label === 'Attention first')!
   assert.equal(nodes(settings).includes(attention), false)
   for (const node of [...switches, attention]) (node.props.onChange as (value: boolean) => void)(!node.props.checked)
-  assert.deepEqual(changes, [['density', 'comfortable'], ['notifyOnAttention', true], ['hideEmpty', false], ['attentionFirst', true]])
+  assert.deepEqual(changes, [
+    ['density', 'comfortable'],
+    ['notifyOnAttention', true],
+    ['hideEmpty', false],
+    ['hideReviewed', false],
+    ['hideCompleted', true],
+    ['attentionFirst', true]
+  ])
 })
 
 test('Header keeps the any-project create action outside Settings and disabled until ready', () => {
@@ -76,4 +83,15 @@ test('Header keeps the any-project create action outside Settings and disabled u
   assert.equal(segmented.props.options && (segmented.props.options as { label: string }[]).some((option) => option.label === 'Queue (2)'), true)
   assert.equal(ready.some((node) => node.type === Switch && node.props.label === 'Attention first'), true)
   assert.equal(ready.some((node) => node.type === IconButton && node.props.label === 'Refresh: read every project, workspace and agent again'), true)
+})
+
+test('Header offers Mark all as reviewed only while some Completed agent is not reviewed', () => {
+  const base = { totals: busySnapshot.totals, prefs: DEFAULT_PREFS, refreshing: false, setPref: () => {}, refresh: () => {} }
+  const label = 'Mark all as reviewed'
+  const find = (tree: Node[]) => tree.find((node) => node.type === 'button' && node.props.children === label)
+  let marks = 0
+  assert.equal(find(nodes(Header({ ...base, unreviewed: 0, markAllReviewed: () => { marks += 1 } }))), undefined)
+  const button = find(nodes(Header({ ...base, unreviewed: 3, markAllReviewed: () => { marks += 1 } })))!
+  ;(button.props.onClick as () => void)()
+  assert.equal(marks, 1)
 })

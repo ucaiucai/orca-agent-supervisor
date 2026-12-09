@@ -9,7 +9,9 @@
     "check": "orca plugin check . --json",
     "validate": "orca plugin validate . --json",
     "typecheck:ci": "tsc -p tsconfig.ci.json",
-    "typings:sync": "node scripts/sync-typings.mjs"
+    "typings:sync": "node scripts/sync-typings.mjs",
+    "package": "node scripts/package.mjs",
+    "build": "npm run typecheck:ci && npm test && node scripts/package.mjs && orca plugin validate dist/agent-supervisor --json"
   },
   "devDependencies": {
     "@types/node": "^22.15.21",

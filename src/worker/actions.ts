@@ -31,7 +31,7 @@ export interface ActionModel {
   /** The agent with this key exactly as Orca last answered it (not merged with events). */
   raw(workspaceId: string, key: string): { state: AgentView['state']; stateStartedAt: number; terminalId: string | null } | null
   requestSync(): void
-  /** The Orca CLI's path, or null when none ships next to Orca. */
+  /** The Orca CLI's path, or null when none was found (see findOrcaCli). */
   cli(): string | null
   /** Re-reads projects and workspaces now; resolves once that read has finished. */
   syncNow(): Promise<void>
@@ -218,7 +218,7 @@ export class Actions {
     const problem = projectPathProblem(path)
     if (problem) return { ok: false, reason: problem }
     const cli = this.model.cli()
-    if (!cli) return { ok: false, reason: 'The Orca CLI was not found next to Orca, so projects cannot be added from here.' }
+    if (!cli) return { ok: false, reason: 'The Orca CLI was not found, so projects cannot be added from here. Set ORCA_CLI_PATH to it, or reinstall Orca.' }
     if (this.adding) return { ok: false, reason: 'A project is already being added.' }
     this.adding = true
     let answer: unknown

@@ -55,13 +55,13 @@ export function queueItems(snapshot: Snapshot, now: number): QueueItem[] {
   return items.map(({ since: _since, ...item }) => item)
 }
 
-/** What the empty state reports: who is busy, who is done. */
+/** What the empty state reports: who is busy, who is done (reviewed agents are not counted). */
 export function queueSummary(snapshot: Snapshot): QueueSummary {
   const summary: QueueSummary = { working: 0, completed: 0 }
   for (const project of snapshot.projects) {
     for (const agent of project.agents) {
       if (agent.column === 'working') summary.working++
-      else if (agent.column === 'completed') summary.completed++
+      else if (agent.column === 'completed' && agent.reviewed !== true) summary.completed++
     }
   }
   return summary

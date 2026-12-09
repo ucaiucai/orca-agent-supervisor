@@ -1,6 +1,7 @@
 import type { Graph, GraphNode } from './graph'
 import type { Column, Outcome } from '../protocol'
 import { COLUMN_LABEL } from './layout'
+import { t } from '../i18n'
 
 export interface ProjectOption {
   id: string | null
@@ -15,7 +16,7 @@ export interface GraphPosition {
 }
 
 export function agentStateLabel(column: Column, outcome: Outcome | null): string {
-  return column === 'completed' && outcome === 'failure' ? 'Completed · Failed' : COLUMN_LABEL[column]
+  return column === 'completed' && outcome === 'failure' ? t('Completed · Failed') : COLUMN_LABEL[column]
 }
 
 /** Project-level view projection; the graph model remains the source of hierarchy and relations. */
@@ -48,7 +49,7 @@ export function projectPositions<T extends GraphPosition>(graph: Graph, position
 
 export function projectOptions(graph: Graph): ProjectOption[] {
   return [
-    { id: null, label: 'All projects' },
+    { id: null, label: t('All projects') },
     ...graph.nodes.filter((node) => node.kind === 'project').map((node) => ({ id: node.id, label: node.label }))
   ]
 }

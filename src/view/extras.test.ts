@@ -72,7 +72,9 @@ test('tooltip lists every agent of a shared card and skips what is missing', () 
 
 test('menu: Open always; Close only for a single finished terminal card; copies only with a value', () => {
   const done = agent({ key: 'k', state: 'done', terminalId: 't', sessionId: 'sess', branch: 'feat/x', workspaceName: 'wt' })
-  assert.deepEqual(menuItems([done], 0).map((i) => i.id), ['open', 'close', 'copy-branch', 'copy-session', 'copy-workspace'])
+  assert.deepEqual(menuItems([done], 0).map((i) => i.id), ['open', 'review', 'close', 'copy-branch', 'copy-session', 'copy-workspace'])
+  assert.deepEqual(menuItems([{ ...done, reviewed: true }], 0).map((i) => i.id), ['open', 'unreview', 'close', 'copy-branch', 'copy-session', 'copy-workspace'])
+  assert.deepEqual(menuItems([done], 0).find((i) => i.id === 'review')?.keys, ['k'])
   const items = menuItems([done], 0)
   assert.equal(items.find((i) => i.id === 'copy-branch')?.value, 'feat/x')
   assert.equal(items.find((i) => i.id === 'copy-session')?.value, 'sess')

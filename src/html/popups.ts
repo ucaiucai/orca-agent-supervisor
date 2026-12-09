@@ -2,6 +2,7 @@
 import type { AgentView } from '../protocol'
 import { menuItems, placeAtPoint, placeBesideRect, tooltipLines, type MenuItem } from '../view/extras'
 import { html, useEffect, useLayoutEffect, useRef, useState, type Out } from './h'
+import { t } from '../i18n'
 
 export const TIP_ID = 'sup-tip'
 
@@ -72,7 +73,7 @@ export function ContextMenu(props: {
     }
   }
 
-  return html`<div class="menu" role="menu" aria-label="Card actions" ref=${ref} style=${style} onKeyDown=${onKeyDown}>
+  return html`<div class="menu" role="menu" aria-label=${t('Card actions')} ref=${ref} style=${style} onKeyDown=${onKeyDown}>
     ${items.map(
       (item) => html`<button
         key=${item.id}

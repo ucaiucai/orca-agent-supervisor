@@ -82,6 +82,11 @@ export interface AgentView {
   lastMessage: string | null
   /** PRs and issues linked to its worktree. */
   refs: RefView[]
+  /**
+   * True when the person marked this finished turn as reviewed. Only a Completed agent can be
+   * reviewed; a new turn (the agent works again) clears it. Absent counts as false.
+   */
+  reviewed?: boolean
 }
 
 /** A workspace an agent can be launched in. */
@@ -104,6 +109,8 @@ export interface ProjectView {
   canCreateWorktree: boolean
   /** Where the project lives: `local`, `ssh:…` or `runtime:…`; null when unknown. */
   hostId: string | null
+  /** Completed agents the person marked reviewed: listed, but not in `counts.completed`. */
+  reviewed?: number
 }
 
 /** An agent kind the create-worktree form offers. */
@@ -116,7 +123,10 @@ export interface LaunchableAgent {
 export interface Snapshot {
   status: 'loading' | 'ready' | 'error'
   projects: ProjectView[]
+  /** `completed` leaves out reviewed agents, like every project's counts. */
   totals: Counts
+  /** Completed agents marked reviewed, over every project. */
+  reviewedTotal?: number
   /** Things that were only partly read (a workspace that failed, a truncated list). */
   warnings: string[]
   error: string | null
@@ -136,8 +146,35 @@ export const STORAGE_KEYS = {
   /** boolean, default false: desktop notification when an agent starts needing attention. */
   notifyOnAttention: 'notifyOnAttention',
   /** Record<paneKey, sessionId>: lets last replies match exactly after a worker restart. */
-  paneToSession: 'paneToSession'
+  paneToSession: 'paneToSession',
+  /** Record<reviewId, ReviewMark>: completed turns the person marked reviewed (worker-owned). */
+  reviewed: 'reviewed',
+  /** 'en' | 'zh-CN': the language the panel resolved, so the status bar speaks it too. */
+  uiLocale: 'uiLocale'
 } as const
+
+/** What is remembered about one reviewed turn. */
+export interface ReviewMark {
+  /** The agent's `since` (start of its done state) when it was marked: the turn that was reviewed. */
+  turn: number
+  /** When it was marked (ms since epoch, this machine's clock). */
+  at: number
+}
+
+/** What Mark as reviewed (and its undo) sends: card keys of the panel's snapshot. */
+export interface ReviewInput {
+  keys: string[]
+  /** false takes the mark away again. Default true. */
+  reviewed?: boolean
+}
+
+export interface ReviewResult extends ActionResult {
+  /** How many agents changed. */
+  changed: number
+}
+
+/** Most keys one Mark all request may carry. */
+export const MAX_REVIEW_KEYS = 2000
 
 /** A Needs attention wait at least this long (ms) is shown in danger tone. */
 export const LONG_WAIT_MS = 10 * 60_000
@@ -238,6 +275,11 @@ declare module 'orca' {
     'supervisor.createWorktree': { input: CreateWorktreeInput; output: ActionResult }
     /** Adds a Git repository on this machine to Orca as a project (`orca repo add`), then re-reads. */
     'supervisor.addProject': { input: AddProjectInput; output: AddProjectResult }
+    /**
+     * Marks Completed agents reviewed (or not). Board-only: no chat, agent, terminal or worktree
+     * changes. Persisted by session id, so it survives a restart of Orca.
+     */
+    'supervisor.review': { input: ReviewInput; output: ReviewResult }
   }
   interface PluginPanelEvents {
     /** Posted to every open panel whenever the snapshot changes. */

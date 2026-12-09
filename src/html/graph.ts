@@ -10,6 +10,7 @@ import { agentIconSrc } from '../view/icons'
 import { fitTransform, toWorld, zoomAround, type Bounds, type Transform } from '../view/viewport'
 import { html, useEffect, useMemo, useRef, useState, type Out } from './h'
 import { openExternal } from './host'
+import { t } from '../i18n'
 import { TIP_ID } from './popups'
 
 interface SimNode extends SimulationNodeDatum {
@@ -367,36 +368,36 @@ export function GraphView({ snapshot, hideEmpty, ctx }: { snapshot: Snapshot; hi
     ? agentStateLabel(node.column, node.key ? outcomes.get(node.key) ?? null : null)
     : null
   const ariaOf = (node: GraphNode) => {
-    if (node.kind === 'agent') return `${node.label}, ${agentLabel(node.agentKind ?? null)}, ${stateOf(node) ?? ''}. Press Enter to open`
-    if (node.kind === 'ref') return `Linked item ${node.label}${node.title ? `: ${node.title}` : ''}. Press Enter to open in the browser`
-    return `${node.kind === 'project' ? 'Project' : 'Worktree'} ${node.label}`
+    if (node.kind === 'agent') return t('{label}, {agent}, {state}. Press Enter to open', { label: node.label, agent: agentLabel(node.agentKind ?? null), state: stateOf(node) ?? '' })
+    if (node.kind === 'ref') return t('Linked item {label}. Press Enter to open in the browser', { label: `${node.label}${node.title ? `: ${node.title}` : ''}` })
+    return node.kind === 'project' ? t('Project {name}', { name: node.label }) : t('Worktree {name}', { name: node.label })
   }
 
   const empty = visibleGraph.nodes.length === 0
   return html`<div class="graph-wrap" ref=${wrapRef}>
     <style>${GRAPH_LOCAL_STYLE}</style>
     ${graph.nodes.some((node) => node.kind === 'project') ? html`<div class="graph-controls">
-      <label class="muted" for="graph-project-focus">Project</label>
-      <select id="graph-project-focus" class="graph-focus" aria-label="Focus graph on project" value=${activeProject ?? ''} onChange=${(event: Event) => setFocusedProject((event.currentTarget as HTMLSelectElement).value || null)}>
+      <label class="muted" for="graph-project-focus">${t('Project')}</label>
+      <select id="graph-project-focus" class="graph-focus" aria-label=${t('Focus graph on project')} value=${activeProject ?? ''} onChange=${(event: Event) => setFocusedProject((event.currentTarget as HTMLSelectElement).value || null)}>
         ${projects.map((project) => html`<option key=${project.id ?? 'all'} value=${project.id ?? ''}>${project.label}</option>`)}
       </select>
-      <div class="graph-legend" role="note" aria-label="Graph legend">
-        <span><i aria-hidden="true"></i>Hierarchy</span>
-        <span><i class="relation-key" aria-hidden="true"></i>Communication</span>
+      <div class="graph-legend" role="note" aria-label=${t('Graph legend')}>
+        <span><i aria-hidden="true"></i>${t('Hierarchy')}</span>
+        <span><i class="relation-key" aria-hidden="true"></i>${t('Communication')}</span>
       </div>
-      <span class="graph-focus-status" role="status">${activeProject ? `Showing ${projects.find((project) => project.id === activeProject)?.label ?? 'selected project'}` : 'Showing all projects'}</span>
+      <span class="graph-focus-status" role="status">${activeProject ? t('Showing {name}', { name: projects.find((project) => project.id === activeProject)?.label ?? t('selected project') }) : t('Showing all projects')}</span>
     </div>` : null}
     ${empty
       ? html`<div class="empty">
-          <strong>No agents running</strong>
-          <span class="muted">Agents you start in any project appear here.</span>
+          <strong>${t('No agents running')}</strong>
+          <span class="muted">${t('Agents you start in any project appear here.')}</span>
         </div>`
       : null}
     <svg
       class="graph"
       hidden=${empty}
       role="group"
-      aria-label="Graph of projects, worktrees, agents and linked items"
+      aria-label=${t('Graph of projects, worktrees, agents and linked items')}
       onWheel=${onWheel}
       onPointerDown=${onBackgroundDown}
       onPointerMove=${onBackgroundMove}
@@ -457,13 +458,13 @@ export function GraphView({ snapshot, hideEmpty, ctx }: { snapshot: Snapshot; hi
       : html`<button
           type="button"
           class="btn graph-fit"
-          title="Zoom to show every node"
+          title=${t('Zoom to show every node')}
           onClick=${() => {
             autoFit.current = false
             fit()
           }}
         >
-          Fit
+          ${t('Fit')}
         </button>`}
   </div>`
 }

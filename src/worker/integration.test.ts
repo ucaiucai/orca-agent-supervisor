@@ -679,3 +679,55 @@ test('requests with a null or invalid payload are refused, not thrown', async ()
     await worker.deactivate()
   })
 })
+
+test('Mark as reviewed: board-only, survives a restart, and a new turn brings it back unreviewed', async () => {
+  await withCli({}, async () => {
+    const finished = [agent({ sessionId: 'a', state: 'done', stateStartedAt: 100 }), agent({ sessionId: 'b', state: 'done', stateStartedAt: 100 })]
+    const first = await mountWorker(main, { host: orcaLike(finished) })
+    let snap = await first.request('supervisor.snapshot')
+    assert.deepEqual(snap.totals.completed, 2)
+
+    const refused = await first.request('supervisor.review', { keys: [] })
+    assert.equal(refused.ok, false)
+    const result = await first.request('supervisor.review', { keys: ['s:a', 's:missing'] })
+    assert.deepEqual(result, { ok: true, changed: 1 })
+    snap = await first.request('supervisor.snapshot')
+    assert.equal(snap.totals.completed, 1)
+    assert.equal(snap.reviewedTotal, 1)
+    assert.equal(snap.projects[0].agents.find((r) => r.sessionId === 'a')?.reviewed, true)
+    // Nothing was closed or launched: only storage changed.
+    assert.equal(first.host.callsOf('terminal.close' as never).length, 0)
+    await first.deactivate()
+    const saved = first.host.data().storage
+    assert.ok(saved.reviewed && typeof saved.reviewed === 'object')
+
+    // Restart Orca: the mark is read back by session id.
+    const second = await mountWorker(main, { host: orcaLike(finished, {}, saved as never) })
+    snap = await second.request('supervisor.snapshot')
+    assert.equal(snap.projects[0].agents.find((r) => r.sessionId === 'a')?.reviewed, true)
+    assert.equal(snap.totals.completed, 1)
+
+    // The agent works again, then finishes a new turn: unreviewed.
+    await second.emit('agent.status.changed', { ...waiting, sessionId: 'a', state: 'working', receivedAt: 1_000 })
+    await second.emit('agent.status.changed', { ...waiting, sessionId: 'a', state: 'done', receivedAt: 2_000 })
+    snap = await second.request('supervisor.snapshot')
+    assert.equal(snap.projects[0].agents.find((r) => r.sessionId === 'a')?.reviewed, false)
+    assert.equal(snap.totals.completed, 2)
+
+    // Undo is available too.
+    await second.request('supervisor.review', { keys: ['s:b'] })
+    assert.deepEqual(await second.request('supervisor.review', { keys: ['s:b'], reviewed: false }), { ok: true, changed: 1 })
+    await second.deactivate()
+  })
+})
+
+test('the status bar follows the language the panel shares', async () => {
+  await withCli({}, async () => {
+    const host = orcaLike([agent({ state: 'done' })], {}, { uiLocale: 'zh-CN' } as never)
+    const worker = await mountWorker(main, { host })
+    await worker.request('supervisor.snapshot')
+    const last = host.callsOf('statusBar.update').at(-1) as { text: string }
+    assert.equal(last.text, '0 需处理 · 0 工作中 · 1 已完成')
+    await worker.deactivate()
+  })
+})

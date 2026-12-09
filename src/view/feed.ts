@@ -1,6 +1,7 @@
 // Pure logic of the communication feed: merge every agent's mailbox into one deduplicated list,
 // filter it, and group it by day. No Orca or DOM access.
 import type { MailSide, MailView, MessageView, Snapshot } from '../protocol'
+import { getLang, t } from '../i18n'
 
 /** One end of a message. */
 export interface FeedSide {
@@ -160,7 +161,7 @@ export function groupByDay(entries: readonly FeedEntry[], now: number): FeedDay[
     const day = startOfDay(e.at)
     let i = starts.indexOf(day)
     if (i < 0) {
-      const label = day === today ? 'Today' : day === yesterday ? 'Yesterday' : new Date(day).toLocaleDateString()
+      const label = day === today ? t('Today') : day === yesterday ? t('Yesterday') : new Date(day).toLocaleDateString(getLang())
       days.push({ label, entries: [] })
       starts.push(day)
       i = days.length - 1

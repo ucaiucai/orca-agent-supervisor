@@ -16,6 +16,7 @@ import {
   type SubagentView
 } from './protocol'
 import type { OrchestrationView } from './orchestration'
+import { t, type Lang } from './i18n'
 import type { WorktreeLineage } from './workspace-extras'
 
 /** blocked and waiting both mean the agent needs a person; done is a finished turn. */
@@ -165,10 +166,19 @@ export function compareAgents(a: AgentView, b: AgentView): number {
   return byTime !== 0 ? byTime : a.key.localeCompare(b.key)
 }
 
+/** Agents per column. A reviewed Completed agent is listed but no longer counted. */
 export function countAgents(agents: readonly AgentView[]): Counts {
   const counts = emptyCounts()
-  for (const agent of agents) counts[agent.column] += 1
+  for (const agent of agents) {
+    if (agent.column === 'completed' && agent.reviewed === true) continue
+    counts[agent.column] += 1
+  }
   return counts
+}
+
+/** Completed agents marked reviewed. */
+export function countReviewed(agents: readonly AgentView[]): number {
+  return agents.filter((a) => a.column === 'completed' && a.reviewed === true).length
 }
 
 export interface SnapshotInput {
@@ -182,6 +192,8 @@ export interface SnapshotInput {
   mail?: readonly MailView[] | null
   /** What the create-worktree form offers; Claude and Codex when omitted or empty. */
   launchableAgents?: readonly LaunchableAgent[]
+  /** Whether the agent's current (done) turn is marked reviewed; nothing is when omitted. */
+  isReviewed?: (agent: AgentView) => boolean
 }
 
 /** Offered when Orca's CLI cannot say which agents are installed. */
@@ -343,7 +355,8 @@ export function buildSnapshot(input: SnapshotInput): Snapshot {
     for (const agent of agents) {
       if (seen.has(agent.key)) continue
       seen.add(agent.key)
-      group.agents.push(agent)
+      const reviewed = agent.state === 'done' && input.isReviewed?.(agent) === true
+      group.agents.push(agent.reviewed === reviewed ? agent : { ...agent, reviewed })
     }
   }
 
@@ -363,11 +376,14 @@ export function buildSnapshot(input: SnapshotInput): Snapshot {
     input.extras
   )
   const totals = emptyCounts()
+  let reviewedTotal = 0
   for (const [id, group] of groups) {
     if (group.hidden && group.agents.length === 0) continue
     const agents = group.agents.map((a) => decorate(a, input.extras, lineage.workers)).sort(compareAgents)
     const counts = countAgents(agents)
+    const reviewed = countReviewed(agents)
     for (const column of COLUMNS) totals[column] += counts[column]
+    reviewedTotal += reviewed
     projects.push({
       id,
       name: group.name,
@@ -375,7 +391,8 @@ export function buildSnapshot(input: SnapshotInput): Snapshot {
       counts,
       workspaces: targets.get(id) ?? [],
       canCreateWorktree: group.canCreateWorktree,
-      hostId: group.hostId
+      hostId: group.hostId,
+      reviewed
     })
   }
   const noProject = projects.findIndex((p) => p.id === NO_PROJECT_ID)
@@ -386,6 +403,7 @@ export function buildSnapshot(input: SnapshotInput): Snapshot {
     status: 'ready',
     projects,
     totals,
+    reviewedTotal,
     warnings: [...input.warnings],
     error: null,
     syncedAt: input.syncedAt,
@@ -400,15 +418,17 @@ export interface StatusBarSummary {
   tooltip: string
 }
 
-export function statusBarSummary(snapshot: Snapshot): StatusBarSummary {
+/** The status bar item; `completed` there never includes reviewed agents. */
+export function statusBarSummary(snapshot: Snapshot, lang: Lang = 'en'): StatusBarSummary {
   if (snapshot.status === 'error') {
-    return { text: 'Agents: error', tone: 'warning', tooltip: `Agent Supervisor: ${snapshot.error ?? 'error'}` }
+    return { text: t('Agents: error', undefined, lang), tone: 'warning', tooltip: `Agent Supervisor: ${snapshot.error ?? 'error'}` }
   }
   const { attention, working, completed } = snapshot.totals
+  const params = { a: attention, w: working, c: completed }
   return {
-    text: `${attention} attention · ${working} working · ${completed} done`,
+    text: t('{a} attention · {w} working · {c} done', params, lang),
     tone: attention > 0 ? 'warning' : 'neutral',
-    tooltip: `Agent Supervisor: ${attention} need attention, ${working} working, ${completed} completed. Click to toggle the right sidebar.`
+    tooltip: t('Agent Supervisor: {a} need attention, {w} working, {c} completed. Click to toggle the right sidebar.', params, lang)
   }
 }
 

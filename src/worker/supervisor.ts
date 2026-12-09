@@ -15,12 +15,25 @@ import {
   type WorkspaceInfo
 } from '../domain'
 import { ClaudeSubagents } from '../claude-subagents'
-import type { ActionResult, AddProjectInput, AddProjectResult, AgentView, CreateWorktreeInput, LaunchableAgent, Snapshot } from '../protocol'
+import {
+  MAX_REVIEW_KEYS,
+  STORAGE_KEYS,
+  type ActionResult,
+  type AddProjectInput,
+  type AddProjectResult,
+  type AgentView,
+  type CreateWorktreeInput,
+  type LaunchableAgent,
+  type ReviewResult,
+  type Snapshot
+} from '../protocol'
 import { matchLastMessages, normalizePath, resolveOrcaSession } from '../workspace-extras'
 import { Actions } from './actions'
 import { CliData, cliDeps } from './cli-data'
 import { Notifier } from './notifier'
 import { PaneStore } from './pane-store'
+import { ReviewStore } from './review-store'
+import { readUiLocale, type Lang } from '../i18n'
 import { describe, mapLimit } from './util'
 
 /** The Orca CLI reads cost ~0.8 s of CPU, so they run at most this often unless forced. */
@@ -81,6 +94,10 @@ export class Supervisor {
   forceCli = false
   private readonly cliData: CliData
   private readonly panes: PaneStore
+  private readonly reviews: ReviewStore
+  /** The language the panel resolved; the status bar follows it. */
+  private lang: Lang = 'en'
+  private localeWatch: { dispose(): void } | null = null
   private readonly notifier: Notifier
   private readonly actions: Actions
   readonly claude = new ClaudeSubagents()
@@ -98,6 +115,7 @@ export class Supervisor {
   ) {
     this.cliData = new CliData(cli, (m) => orca.log(m))
     this.panes = new PaneStore(orca.storage, (m) => orca.log(m))
+    this.reviews = new ReviewStore(orca.storage, (m) => orca.log(m))
     this.notifier = new Notifier(orca)
     this.actions = new Actions(orca, {
       isDisposed: () => this.disposed,
@@ -120,9 +138,31 @@ export class Supervisor {
     })
   }
 
-  /** Loads what survived a restart (pane map, notification setting). Never throws. */
+  /** Loads what survived a restart (pane map, review marks, settings). Never throws. */
   async init(): Promise<void> {
-    await Promise.all([this.panes.load(), this.notifier.start()])
+    await Promise.all([this.panes.load(), this.reviews.load(), this.notifier.start(), this.watchLocale()])
+  }
+
+  private async watchLocale(): Promise<void> {
+    const reload = async () => {
+      try {
+        const next = readUiLocale(await this.orca.storage.get(STORAGE_KEYS.uiLocale))
+        if (next !== this.lang) {
+          this.lang = next
+          this.publish()
+        }
+      } catch (error) {
+        this.orca.log(`Could not read the panel language (${describe(error)}).`)
+      }
+    }
+    await reload()
+    try {
+      this.localeWatch = this.orca.storage.onDidChange(({ key }) => {
+        if (key === STORAGE_KEYS.uiLocale) void reload()
+      })
+    } catch (error) {
+      this.orca.log(`Could not watch the panel language (${describe(error)}).`)
+    }
   }
 
   launchable(): readonly LaunchableAgent[] {
@@ -152,6 +192,7 @@ export class Supervisor {
       syncedAt: this.syncedAt,
       launchableAgents,
       mail: this.cliData.mail,
+      isReviewed: (agent) => this.reviews.isReviewed(agent),
       extras: {
         titles: new Map([...this.sessions].map(([id, s]) => [id, s.title])),
         orchestration: this.cliData.orchestration,
@@ -416,7 +457,10 @@ export class Supervisor {
       const current = this.workspaces.get(workspaceId)
       if (!current) return false // removed while the read was in flight
       this.rawAgents.set(workspaceId, agents as RawAgent[])
-      this.agents.set(workspaceId, toAgentViews(current, agents as RawAgent[], this.agents.get(workspaceId)))
+      const rows = toAgentViews(current, agents as RawAgent[], this.agents.get(workspaceId))
+      this.agents.set(workspaceId, rows)
+      // An agent working or waiting again started a new turn: its review mark goes.
+      this.reviews.observe(rows)
       this.workspaceWarnings.delete(workspaceId)
       fresh = true
     } catch (error) {
@@ -440,6 +484,7 @@ export class Supervisor {
       const updated = applyEvent(rows, event)
       if (updated) {
         this.agents.set(id, updated)
+        this.reviews.observe(updated)
         this.publish()
         return
       }
@@ -479,6 +524,26 @@ export class Supervisor {
     return this.actions.addProject(input)
   }
 
+  /**
+   * Marks Completed agents reviewed (or takes the mark away). Only the board changes: no chat,
+   * agent, terminal or worktree is touched. Keys that name no listed Completed agent are skipped.
+   */
+  review(input: unknown): ReviewResult {
+    const payload = input as { keys?: unknown; reviewed?: unknown } | null | undefined
+    const keys = Array.isArray(payload?.keys) ? payload.keys.filter((k): k is string => typeof k === 'string') : []
+    if (keys.length === 0) return { ok: false, reason: 'No agents to mark.', changed: 0 }
+    if (keys.length > MAX_REVIEW_KEYS) return { ok: false, reason: `At most ${MAX_REVIEW_KEYS} agents at once.`, changed: 0 }
+    const reviewed = payload?.reviewed !== false
+    let changed = 0
+    for (const key of new Set(keys)) {
+      const row = this.find(key)
+      if (!row || row.state !== 'done') continue
+      if (reviewed ? this.reviews.mark(row) : this.reviews.unmark(row)) changed += 1
+    }
+    if (changed > 0) this.publish()
+    return { ok: true, changed }
+  }
+
   private publish(): void {
     if (this.disposed) return
     const snapshot = this.snapshot()
@@ -489,7 +554,7 @@ export class Supervisor {
       this.orca.panels.post('supervisor.changed', snapshot)
     }
     if (snapshot.status === 'loading') return
-    const summary = statusBarSummary(snapshot)
+    const summary = statusBarSummary(snapshot, this.lang)
     const key = JSON.stringify(summary)
     if (key === this.lastStatusBar) return
     this.lastStatusBar = key
@@ -508,6 +573,7 @@ export class Supervisor {
     if (this.debounce) clearTimeout(this.debounce)
     if (this.retry) clearTimeout(this.retry)
     this.notifier.dispose()
-    await this.panes.flush()
+    this.localeWatch?.dispose()
+    await Promise.all([this.panes.flush(), this.reviews.flush()])
   }
 }

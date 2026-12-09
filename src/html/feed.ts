@@ -6,6 +6,7 @@ import { clockText } from '../view/extras'
 import type { CardContext } from './card'
 import { html, useMemo, useState, type Out } from './h'
 import { Badge, Switch } from './parts'
+import { t } from '../i18n'
 
 export const FEED_CSS = `
 .feed { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
@@ -45,7 +46,7 @@ button.feed-side:focus-visible { outline: 2px solid var(--orca-ring); outline-of
 .feed-foot { margin-top: 6px; font-size: 11px; }
 `
 
-const FOOTER = `Orca orchestration mail of the last 48 h (at most ${MAX_MAIL} messages).`
+const footer = () => t('Orca orchestration mail of the last 48 h (at most {n} messages).', { n: MAX_MAIL })
 
 function typeTone(type: string): Tone {
   return type === 'question' ? 'warning' : type === 'escalation' ? 'danger' : 'neutral'
@@ -55,7 +56,7 @@ function Side({ side, ctx }: { side: FeedSide; ctx: CardContext }): Out {
   if (side.listed && side.sessionId) {
     const key = `s:${side.sessionId}`
     if (ctx.listed.has(key)) {
-      return html`<button type="button" class="feed-side trunc" title=${`Open ${side.label}`} onClick=${() => ctx.open(key)}>${side.label}</button>`
+      return html`<button type="button" class="feed-side trunc" title=${t('Open {title}', { title: side.label })} onClick=${() => ctx.open(key)}>${side.label}</button>`
     }
   }
   return html`<span class="feed-side trunc">${side.label}</span>`
@@ -68,11 +69,11 @@ function Row({ entry, ctx }: { entry: FeedEntry; ctx: CardContext }): Out {
       <span class="feed-time">${clockText(entry.at, entry.at)}</span>
       <span class="feed-sides">
         <${Side} side=${entry.from} ctx=${ctx} />
-        <span class="feed-arrow" aria-label="to">→</span>
+        <span class="feed-arrow" aria-label=${t('to')}>→</span>
         <${Side} side=${entry.to} ctx=${ctx} />
       </span>
       <${Badge} tone=${typeTone(entry.type)}>${entry.type}<//>
-      ${entry.needsReply ? html`<${Badge} tone="warning">unanswered<//>` : null}
+      ${entry.needsReply ? html`<${Badge} tone="warning">${t('unanswered')}<//>` : null}
     </div>
   </li>`
 }
@@ -96,26 +97,26 @@ export function FeedView({ snapshot, ctx }: { snapshot: Snapshot; ctx: CardConte
 
   if (all.length === 0) {
     return html`<div class="empty">
-      <span>No orchestration messages</span>
-      <span class="muted">${FOOTER}</span>
+      <span>${t('No orchestration messages')}</span>
+      <span class="muted">${footer()}</span>
     </div>`
   }
 
   return html`<div class="feed">
     <div class="feed-bar">
-      <select aria-label="Project" value=${projectValue ?? ''} onChange=${(e: Event) => setProjectId((e.currentTarget as HTMLSelectElement).value || null)}>
-        <option value="">All projects</option>
+      <select aria-label=${t('Project')} value=${projectValue ?? ''} onChange=${(e: Event) => setProjectId((e.currentTarget as HTMLSelectElement).value || null)}>
+        <option value="">${t('All projects')}</option>
         ${facets.projects.map((p) => html`<option key=${p.id} value=${p.id}>${p.name}</option>`)}
       </select>
-      <select aria-label="Type" value=${typeValue ?? ''} onChange=${(e: Event) => setType((e.currentTarget as HTMLSelectElement).value || null)}>
-        <option value="">All types</option>
+      <select aria-label=${t('Type')} value=${typeValue ?? ''} onChange=${(e: Event) => setType((e.currentTarget as HTMLSelectElement).value || null)}>
+        <option value="">${t('All types')}</option>
         ${facets.types.map((t) => html`<option key=${t} value=${t}>${t}</option>`)}
       </select>
-      <${Switch} label="Questions only" checked=${questionsOnly} onChange=${setQuestionsOnly} />
-      <${Switch} label="Unresolved questions" checked=${unresolvedOnly} onChange=${setUnresolvedOnly} />
+      <${Switch} label=${t('Questions only')} checked=${questionsOnly} onChange=${setQuestionsOnly} />
+      <${Switch} label=${t('Unresolved questions')} checked=${unresolvedOnly} onChange=${setUnresolvedOnly} />
     </div>
     ${days.length === 0
-      ? html`<div class="empty"><span class="muted">No messages match these filters.</span></div>`
+      ? html`<div class="empty"><span class="muted">${t('No messages match these filters.')}</span></div>`
       : days.map(
           (day) => html`<section key=${day.label} aria-label=${day.label}>
             <h3 class="feed-day">${day.label}</h3>
@@ -124,6 +125,6 @@ export function FeedView({ snapshot, ctx }: { snapshot: Snapshot; ctx: CardConte
             </ul>
           </section>`
         )}
-    <div class="feed-foot muted">${FOOTER}</div>
+    <div class="feed-foot muted">${footer()}</div>
   </div>`
 }

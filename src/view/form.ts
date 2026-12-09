@@ -1,5 +1,6 @@
 // Create worktree form rules: defaults, project and agent choice and the request it builds. No DOM.
 import { MAX_NAME_CHARS, MAX_PATH_CHARS, MAX_PROMPT_CHARS, type CreateWorktreeInput, type LaunchableAgent, type ProjectView } from '../protocol'
+import { t } from '../i18n'
 
 export { MAX_NAME_CHARS, MAX_PATH_CHARS, MAX_PROMPT_CHARS }
 
@@ -28,7 +29,7 @@ export function emptyForm(launchable: readonly LaunchableAgent[]): WorktreeForm 
 }
 
 export function agentOptions(launchable: readonly LaunchableAgent[]): { value: string; label: string }[] {
-  return [{ value: NO_AGENT, label: 'No agent' }, ...launchable.map((a) => ({ value: a.id, label: a.label }))]
+  return [{ value: NO_AGENT, label: t('No agent') }, ...launchable.map((a) => ({ value: a.id, label: a.label }))]
 }
 
 /** The chosen agent if it is still launchable, else none. */

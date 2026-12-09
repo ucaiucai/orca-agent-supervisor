@@ -4,6 +4,7 @@
 // repository of this machine in Orca without leaving the form.
 import { projectPathProblem, type LaunchableAgent, type ProjectView } from '../protocol'
 import { nextFocusIndex } from '../view/focus'
+import { t } from '../i18n'
 import {
   ADD_PROJECT,
   afterCreate,
@@ -84,7 +85,7 @@ export function CreateWorktreeModal(props: {
     if (running) return
     const problem = projectPathProblem(typed.trim())
     if (problem) {
-      setError(problem)
+      setError(t(problem))
       return
     }
     setBusy(true)
@@ -93,7 +94,7 @@ export function CreateWorktreeModal(props: {
       const result = await orca.plugin.request('supervisor.addProject', { path: typed.trim() })
       if (!mounted.current) return
       if (!result.ok || !result.projectId) {
-        setError(result.reason ?? 'The project was not added.')
+        setError(result.reason ?? t('The project was not added.'))
         return
       }
       setProjectId(result.projectId)
@@ -112,7 +113,7 @@ export function CreateWorktreeModal(props: {
     if (running) return
     if (addingNow) return addProject()
     if (!p.projects.some((x) => x.id === chosen && x.canCreateWorktree)) {
-      setError('Pick a Git project first.')
+      setError(t('Pick a Git project first.'))
       return
     }
     setBusy(true)
@@ -122,7 +123,7 @@ export function CreateWorktreeModal(props: {
       const result = await orca.plugin.request('supervisor.createWorktree', input)
       if (!mounted.current) return
       if (!result.ok) {
-        setError(result.reason ?? 'The worktree was not created.')
+        setError(result.reason ?? t('The worktree was not created.'))
         return
       }
       const next = afterCreate(current)
@@ -185,11 +186,11 @@ export function CreateWorktreeModal(props: {
         }}
       >
         <div class="dialog-head">
-          <h2 id="wt-title">Create worktree</h2>
-          <${IconButton} icon="close" label="Close" onClick=${props.onClose} disabled=${busy} />
+          <h2 id="wt-title">${t('Create worktree')}</h2>
+          <${IconButton} icon="close" label=${t('Close')} onClick=${props.onClose} disabled=${busy} />
         </div>
         <div class="field">
-          <label for="wt-project">Project</label>
+          <label for="wt-project">${t('Project')}</label>
           <select
             id="wt-project"
             value=${adding ? ADD_PROJECT : projectId}
@@ -197,14 +198,14 @@ export function CreateWorktreeModal(props: {
             onChange=${(e: Event) => chooseProject((e.currentTarget as HTMLSelectElement).value)}
           >
             ${choices.map((o) => html`<option key=${o.value} value=${o.value} selected=${!adding && o.value === projectId}>${o.label}</option>`)}
-            <option value=${ADD_PROJECT} selected=${adding}>Add project…</option>
+            <option value=${ADD_PROJECT} selected=${adding}>${t('Add project…')}</option>
           </select>
-          ${!adding && project ? html`<span class="muted small">Runs on ${hostLabel(project.hostId)}</span>` : null}
+          ${!adding && project ? html`<span class="muted small">${t('Runs on {host}', { host: hostLabel(project.hostId) === 'Local' ? t('Local') : hostLabel(project.hostId) })}</span>` : null}
         </div>
         ${adding
           ? html`<div class="add-project">
               <div class="field">
-                <label for="wt-path">Repository folder</label>
+                <label for="wt-path">${t('Repository folder')}</label>
                 <input
                   id="wt-path"
                   ref=${pathInput}
@@ -217,24 +218,24 @@ export function CreateWorktreeModal(props: {
                   disabled=${busy}
                   onInput=${(e: Event) => setPath((e.currentTarget as HTMLInputElement).value)}
                 />
-                <span class="muted small">A Git repository on this machine. Orca adds it as a project, as its own Add project does.</span>
+                <span class="muted small">${t('A Git repository on this machine. Orca adds it as a project, as its own Add project does.')}</span>
               </div>
               <div class="dialog-actions">
-                ${choices.length > 0 ? html`<button type="button" class="btn" disabled=${busy} onClick=${cancelAdd}>Back</button>` : null}
+                ${choices.length > 0 ? html`<button type="button" class="btn" disabled=${busy} onClick=${cancelAdd}>${t('Back')}</button>` : null}
                 <button type="button" class="btn primary" disabled=${busy || path.trim() === ''} onClick=${() => void addProject()}>
-                  ${busy ? 'Adding…' : 'Add project'}
+                  ${busy ? t('Adding…') : t('Add project')}
                 </button>
               </div>
             </div>`
           : null}
         <div class="field">
-          <label for="wt-name">Name</label>
+          <label for="wt-name">${t('Name')}</label>
           <input
             id="wt-name"
             ref=${nameInput}
             type="text"
             autocomplete="off"
-            placeholder="Name or branch (blank: Orca picks one)"
+            placeholder=${t('Name or branch (blank: Orca picks one)')}
             maxLength=${MAX_NAME_CHARS}
             value=${form.name}
             disabled=${busy}
@@ -242,7 +243,7 @@ export function CreateWorktreeModal(props: {
           />
         </div>
         <div class="field">
-          <label for="wt-agent">Agent (optional)</label>
+          <label for="wt-agent">${t('Agent (optional)')}</label>
           <select
             id="wt-agent"
             value=${agent || NO_AGENT}
@@ -259,7 +260,7 @@ export function CreateWorktreeModal(props: {
         </div>
         ${agent
           ? html`<div class="field">
-              <label for="wt-prompt">Prompt (optional)</label>
+              <label for="wt-prompt">${t('Prompt (optional)')}</label>
               <textarea
                 id="wt-prompt"
                 rows="3"
@@ -271,25 +272,25 @@ export function CreateWorktreeModal(props: {
             </div>`
           : null}
         <details class="advanced">
-          <summary>Advanced</summary>
+          <summary>${t('Advanced')}</summary>
           <label class="check">
             <input type="checkbox" checked=${form.skipSetup} disabled=${busy} onChange=${(e: Event) => patch({ skipSetup: (e.currentTarget as HTMLInputElement).checked })} />
-            <span>Skip setup script</span>
+            <span>${t('Skip setup script')}</span>
           </label>
           <label class="check">
             <input type="checkbox" checked=${form.open} disabled=${busy} onChange=${(e: Event) => patch({ open: (e.currentTarget as HTMLInputElement).checked })} />
-            <span>Open when created</span>
+            <span>${t('Open when created')}</span>
           </label>
         </details>
         <label class="switch more">
           <input type="checkbox" role="switch" checked=${form.createMore} disabled=${busy} onChange=${(e: Event) => patch({ createMore: (e.currentTarget as HTMLInputElement).checked })} />
           <span class="track" aria-hidden="true"></span>
-          <span>Create more</span>
+          <span>${t('Create more')}</span>
         </label>
         ${error ? html`<div class="callout warn" role="alert">${error}</div>` : null}
         <div class="dialog-actions">
-          <button type="button" class="btn" disabled=${busy} onClick=${props.onClose}>Cancel</button>
-          <button type="submit" class="btn primary" disabled=${busy || adding || !project}>${busy && !adding ? 'Creating…' : 'Create'}</button>
+          <button type="button" class="btn" disabled=${busy} onClick=${props.onClose}>${t('Cancel')}</button>
+          <button type="submit" class="btn primary" disabled=${busy || adding || !project}>${busy && !adding ? t('Creating…') : t('Create')}</button>
         </div>
       </form>
     </div>
