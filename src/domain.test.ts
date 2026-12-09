@@ -387,3 +387,27 @@ test('lineage: a child without listed parent agents, or listed in its own parent
   assert.deepEqual(agentsOf(self).get('solo')!.subagents, [])
   assert.equal(agentsOf(self).get('solo')!.linkGroup, null)
 })
+
+test('a turn that resumes after a question is not held back by the question event', () => {
+  // The agent works from 100, asks a question (event at 200), gets an answer and works on. Orca
+  // reports the resumed state with the turn's original start (100), older than the question.
+  const [row] = toAgentViews(ws('w1', 'p1'), [raw({ state: 'working', stateStartedAt: 100 })])
+  const asked = applyEvent([row], { sessionId: 's1', state: 'waiting', receivedAt: 200 })!
+  assert.equal(asked[0].column, 'attention')
+  const resumed = applyEvent(asked, {
+    sessionId: 's1',
+    state: 'working',
+    receivedAt: 300,
+    mainAgent: { state: 'working', stateStartedAt: 100 }
+  })!
+  assert.equal(resumed[0].state, 'working', 'the resume event applies')
+  // Even with the resume event missed, the next read corrects the row (no event during that read).
+  const reread = toAgentViews(ws('w1', 'p1'), [raw({ state: 'working', stateStartedAt: 100 })], asked, () => false)
+  assert.equal(reread[0].state, 'working')
+  assert.equal(reread[0].column, 'working')
+  // A finished turn shown as done is corrected the same way when the agent works again.
+  const done = applyEvent([row], { sessionId: 's1', state: 'done', receivedAt: 400 })!
+  assert.equal(toAgentViews(ws('w1', 'p1'), [raw({ state: 'working', stateStartedAt: 100 })], done, () => false)[0].column, 'working')
+  // An event that arrived while the read was in flight still wins over that read.
+  assert.equal(toAgentViews(ws('w1', 'p1'), [raw({ state: 'working', stateStartedAt: 100 })], done, () => true)[0].column, 'completed')
+})

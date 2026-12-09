@@ -95,6 +95,10 @@ export class Supervisor {
   private readonly cliData: CliData
   private readonly panes: PaneStore
   private readonly reviews: ReviewStore
+  /** Row key -> the event sequence number that last changed that row. */
+  private eventAt = new Map<string, number>()
+  /** Counts applied events; a read compares it with its own start, exactly, unlike a clock. */
+  private eventSeq = 0
   /** The language the panel resolved; the status bar follows it. */
   private lang: Lang = 'en'
   private localeWatch: { dispose(): void } | null = null
@@ -350,6 +354,7 @@ export class Supervisor {
     }
     this.workspaces = workspaces
     for (const id of [...this.agents.keys()]) if (!workspaces.has(id)) this.agents.delete(id)
+    if (this.eventAt.size > MAX_SESSIONS) this.eventAt.clear()
     for (const id of [...this.workspaceWarnings.keys()]) if (!workspaces.has(id)) this.workspaceWarnings.delete(id)
 
     // Agents without a terminal (Orca's agent chats) are listed even where terminalCount is 0,
@@ -452,12 +457,14 @@ export class Supervisor {
     const workspace = this.workspaces.get(workspaceId)
     if (!workspace || this.disposed) return false
     let fresh = false
+    const startedAt = this.eventSeq
     try {
       const { agents } = await this.orca.host.call('agents.list', { workspaceId })
       const current = this.workspaces.get(workspaceId)
       if (!current) return false // removed while the read was in flight
       this.rawAgents.set(workspaceId, agents as RawAgent[])
-      const rows = toAgentViews(current, agents as RawAgent[], this.agents.get(workspaceId))
+      // Orca's list wins, except for a row an event changed while this read was in flight.
+      const rows = toAgentViews(current, agents as RawAgent[], this.agents.get(workspaceId), (key) => (this.eventAt.get(key) ?? 0) > startedAt)
       this.agents.set(workspaceId, rows)
       // An agent working or waiting again started a new turn: its review mark goes.
       this.reviews.observe(rows)
@@ -483,6 +490,10 @@ export class Supervisor {
       if (!rows) continue
       const updated = applyEvent(rows, event)
       if (updated) {
+        const seq = ++this.eventSeq
+        updated.forEach((row, i) => {
+          if (row !== rows[i]) this.eventAt.set(row.key, seq)
+        })
         this.agents.set(id, updated)
         this.reviews.observe(updated)
         this.publish()

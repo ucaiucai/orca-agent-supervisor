@@ -85,13 +85,21 @@ export function agentKey(workspaceId: string, raw: RawAgent, index: number): str
 
 /**
  * Turns one workspace's `agents.list` answer into rows. `previous` is what the worker held for
- * this workspace: an event that arrived while the read was in flight carries a newer state, so
- * the newer `since` wins, and an outcome learned from an event survives a read of the same turn.
+ * this workspace: an event that arrived while the read was in flight carries a newer state, and
+ * an outcome learned from an event survives a read of the same turn.
+ *
+ * @param eventDuringRead tells, per row key, whether an event reached that row while this read
+ *   was in flight. When given, only such a row keeps its event state; otherwise Orca's list wins.
+ *   Comparing start times alone is not enough: Orca can report a resumed turn (an agent that
+ *   asked a question mid-turn and got an answer) with the turn's original start, which is older
+ *   than the question's event, and the row would stay "waiting" or "done" for good.
+ *   Without it, the newer `since` wins (the rule before 0.3.1).
  */
 export function toAgentViews(
   workspace: WorkspaceInfo,
   raw: readonly RawAgent[],
-  previous: readonly AgentView[] = []
+  previous: readonly AgentView[] = [],
+  eventDuringRead?: (key: string) => boolean
 ): AgentView[] {
   const before = new Map(previous.map((row) => [row.key, row]))
   const rows = new Map<string, AgentView>()
@@ -99,7 +107,8 @@ export function toAgentViews(
     const key = agentKey(workspace.id, agent, index)
     if (rows.has(key)) return
     const old = before.get(key)
-    if (old && old.since > agent.stateStartedAt) {
+    const keepEvent = eventDuringRead ? eventDuringRead(key) : true
+    if (old && keepEvent && old.since > agent.stateStartedAt) {
       rows.set(key, { ...old, workspaceName: workspace.name, branch: workspace.branch })
       return
     }
@@ -135,15 +144,17 @@ export function eventMatches(row: AgentView, event: AgentEvent): boolean {
 
 /**
  * Applies a status event to the row it names. Returns null when no row matches, so the caller
- * re-reads that workspace. An event older than what the row already shows is ignored.
+ * re-reads that workspace. An event received before the row's current state began is stale and
+ * ignored. The event's own `stateStartedAt` is not used for that check: a turn that resumes after
+ * a question keeps its original start, which is older than the question it follows.
  */
 export function applyEvent(rows: readonly AgentView[], event: AgentEvent): AgentView[] | null {
   const index = rows.findIndex((row) => eventMatches(row, event))
   if (index < 0) return null
   const row = rows[index]
   const main = event.mainAgent
+  if (event.receivedAt < row.since) return [...rows]
   const since = main && main.state === event.state ? main.stateStartedAt : event.receivedAt
-  if (since < row.since) return [...rows]
   const next: AgentView = {
     ...row,
     terminalId: row.terminalId ?? event.terminalId ?? null,

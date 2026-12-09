@@ -731,3 +731,18 @@ test('the status bar follows the language the panel shares', async () => {
     await worker.deactivate()
   })
 })
+
+test('a stale waiting or done row is corrected by the next read when Orca lists the agent working', async () => {
+  await withCli({}, async () => {
+    // Orca keeps the turn's start (100) for a turn that resumed after a question.
+    const worker = await mountWorker(main, { host: orcaLike([agent({ state: 'working', stateStartedAt: 100 })]) })
+    await worker.request('supervisor.snapshot')
+    await worker.emit('agent.status.changed', { ...waiting, receivedAt: 500 })
+    let snap = await worker.request('supervisor.snapshot')
+    assert.equal(snap.projects[0].agents[0].column, 'attention')
+    // The resume event never came (or came with the old start); the 30 s re-read must fix it.
+    snap = await refresh(worker)
+    assert.equal(snap.projects[0].agents[0].column, 'working')
+    await worker.deactivate()
+  })
+})
